@@ -171,6 +171,23 @@
                 </div>
             </div>
 
+            <!-- Active Deck Study Progress Bar -->
+            <div class="bg-slate-900/60 px-4 py-3 rounded-2xl border border-slate-800/80 backdrop-blur-sm space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-chart-simple text-emerald-400"></i>
+                        <span id="activeDeckProgressLabel">All Topics (00_–90_)</span>
+                    </span>
+                    <span class="font-mono text-slate-300">
+                        <strong id="activeDeckProgressCount" class="text-emerald-400">0 / 0</strong> studied
+                        (<strong id="activeDeckProgressPct" class="text-cyan-400">0%</strong>)
+                    </span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                    <div id="activeDeckProgressBar" class="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 rounded-full transition-all duration-300" style="width: 0%;"></div>
+                </div>
+            </div>
+
             <!-- ANKI FLASHCARD VIEWPORT -->
             <div class="flex flex-col items-center justify-center min-h-[440px] py-2">
                 <div class="perspective-1000 w-full max-w-2xl h-[430px] sm:h-[470px] cursor-pointer select-none" id="cardContainer" onclick="flipCard()">
@@ -335,6 +352,30 @@
                         </button>
                     </div>
                 </div>
+            </div>
+
+            <!-- Per-Topic Study Progress Dashboard -->
+            <div class="bg-slate-900/60 p-4 sm:p-5 rounded-2xl border border-slate-800/80 backdrop-blur-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="space-y-1 flex-1 min-w-[220px]">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                                <i class="fa-solid fa-bars-progress text-emerald-400"></i> Study Progress by Topic (00_–90_)
+                            </h3>
+                            <span class="text-xs font-mono text-slate-300">
+                                Overall: <strong id="overallProgressCount" class="text-emerald-400">0 / 0</strong>
+                                (<strong id="overallProgressPct" class="text-cyan-400">0%</strong>)
+                            </span>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                            <div id="overallProgressBar" class="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 rounded-full transition-all duration-300" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                    <button id="toggleTopicProgressBtn" onclick="toggleTopicProgressPanel()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                        <i class="fa-solid fa-chevron-up mr-1"></i> Hide Topics
+                    </button>
+                </div>
+                <div id="topicProgressGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
             </div>
         </section>
 
@@ -606,6 +647,15 @@
             configFilename: DEFAULT_CONFIG_FILENAME,
             autoSave: true,
             lastUpdated: new Date().toISOString(),
+            sessionState: {
+                activeTopic: 'all',
+                activeSubtopic: 'all',
+                activeCefr: 'all',
+                activeFilter: 'all',
+                activeStatusFilter: 'visible',
+                currentCardId: null,
+                currentIndex: 0
+            },
             cardsState: {}
         };
 
@@ -633,8 +683,7 @@
             populateSubtopicDropdown('studySubtopicSelect', 'all', activeSubtopic);
             populateSubtopicDropdown('browseSubtopicSelect', 'all', browseSubtopic);
             populateCefrDropdown();
-            updateCounts();
-            applyFilters();
+            restoreSessionState();
             setupKeyboardListeners();
             generateAnkiTSVPreview();
         });
@@ -737,12 +786,14 @@
             populateSubtopicDropdown('studySubtopicSelect', activeTopic, 'all');
             updateCounts();
             applyFilters();
+            saveSessionState();
         }
 
         function onStudySubtopicChange(val) {
             activeSubtopic = val;
             updateCounts();
             applyFilters();
+            saveSessionState();
         }
 
         function onBrowseTopicChange(val) {
@@ -794,6 +845,7 @@
             activeCefr = val;
             updateCounts();
             applyFilters();
+            saveSessionState();
         }
 
         function resetStudyScope() {
@@ -804,8 +856,187 @@
             document.getElementById('studyTopicSelect').value = 'all';
             document.getElementById('studyCefrSelect').value = 'all';
             populateSubtopicDropdown('studySubtopicSelect', 'all', 'all');
-            setFilter('all');
-            setStatusFilter('visible');
+            syncFilterButtons();
+            activeStatusFilter = 'visible';
+            syncStatusButtons();
+            updateCounts();
+            applyFilters();
+            saveSessionState();
+        }
+
+        function saveSessionState() {
+            if (!srsConfig.sessionState) srsConfig.sessionState = {};
+            const curCard = currentFilteredDeck.length > 0 && currentFilteredDeck[currentIndex] ? currentFilteredDeck[currentIndex] : null;
+            srsConfig.sessionState = {
+                activeTopic: activeTopic,
+                activeSubtopic: activeSubtopic,
+                activeCefr: activeCefr,
+                activeFilter: activeFilter,
+                activeStatusFilter: activeStatusFilter,
+                currentCardId: curCard ? curCard.id : null,
+                currentIndex: currentIndex
+            };
+            saveSRSConfiguration();
+        }
+
+        function syncFilterButtons() {
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                if (btn.dataset.cat === activeFilter) {
+                    btn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/50 bg-emerald-500/20 text-emerald-300";
+                } else {
+                    btn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700";
+                }
+            });
+        }
+
+        function syncStatusButtons() {
+            document.querySelectorAll('.status-btn').forEach(btn => {
+                if (btn.dataset.status === activeStatusFilter) {
+                    if (activeStatusFilter === 'highlighted') {
+                        btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-amber-400/60 bg-amber-500/20 text-amber-300";
+                    } else if (activeStatusFilter === 'hidden') {
+                        btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-rose-400/60 bg-rose-500/20 text-rose-300";
+                    } else {
+                        btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-emerald-500/50 bg-emerald-500/20 text-emerald-300";
+                    }
+                } else {
+                    btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700";
+                }
+            });
+        }
+
+        function restoreSessionState() {
+            const ss = srsConfig.sessionState || {};
+            activeTopic = (ss.activeTopic && (ss.activeTopic === 'all' || topicList.indexOf(ss.activeTopic) !== -1)) ? ss.activeTopic : 'all';
+            populateSubtopicDropdown('studySubtopicSelect', activeTopic, ss.activeSubtopic || 'all');
+            const subSel = document.getElementById('studySubtopicSelect');
+            activeSubtopic = subSel ? subSel.value : 'all';
+            document.getElementById('studyTopicSelect').value = activeTopic;
+
+            const cefrSel = document.getElementById('studyCefrSelect');
+            const validCefrs = ['all', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+            activeCefr = (ss.activeCefr && validCefrs.indexOf(ss.activeCefr) !== -1) ? ss.activeCefr : 'all';
+            if (cefrSel) cefrSel.value = activeCefr;
+
+            const validCats = ['all', 'topic', 'general', 'structure'];
+            activeFilter = (ss.activeFilter && validCats.indexOf(ss.activeFilter) !== -1) ? ss.activeFilter : 'all';
+            const validStatuses = ['visible', 'highlighted', 'hidden', 'all'];
+            activeStatusFilter = (ss.activeStatusFilter && validStatuses.indexOf(ss.activeStatusFilter) !== -1) ? ss.activeStatusFilter : 'visible';
+
+            syncFilterButtons();
+            syncStatusButtons();
+            updateCounts();
+
+            const scoped = cardDeck.filter(c => matchesScope(c, activeTopic, activeSubtopic, activeCefr) && matchesStatus(c, activeStatusFilter));
+            currentFilteredDeck = activeFilter === 'all' ? [...scoped] : scoped.filter(c => c.category === activeFilter);
+
+            let restoredIdx = 0;
+            if (ss.currentCardId) {
+                const foundIdx = currentFilteredDeck.findIndex(c => c.id === ss.currentCardId);
+                if (foundIdx !== -1) restoredIdx = foundIdx;
+                else if (typeof ss.currentIndex === 'number' && ss.currentIndex >= 0 && ss.currentIndex < currentFilteredDeck.length) restoredIdx = ss.currentIndex;
+            } else if (typeof ss.currentIndex === 'number' && ss.currentIndex >= 0 && ss.currentIndex < currentFilteredDeck.length) {
+                restoredIdx = ss.currentIndex;
+            }
+            currentIndex = restoredIdx;
+            resetFlipState();
+            renderCurrentCard();
+            updateProgressBars();
+        }
+
+        function updateProgressBars() {
+            // 1. Active filtered deck progress bar (studied = reps > 0 among currently filtered cards)
+            const totalActive = currentFilteredDeck.length;
+            const studiedActive = currentFilteredDeck.filter(c => (initCardSRS(c.id).reps || 0) > 0).length;
+            const pctActive = totalActive > 0 ? Math.round((studiedActive / totalActive) * 100) : 0;
+
+            const labelParts = [];
+            if (activeTopic === 'all') labelParts.push('All Topics (00_–90_)');
+            else labelParts.push(activeTopic);
+            if (activeSubtopic !== 'all') labelParts.push(activeSubtopic);
+            if (activeCefr !== 'all') labelParts.push('CEFR ' + activeCefr);
+            if (activeFilter !== 'all') {
+                const catNames = { topic: 'Topic-wise Vocab', general: 'General Vocab', structure: 'Sentence Structure' };
+                labelParts.push(catNames[activeFilter] || activeFilter);
+            }
+
+            const lblEl = document.getElementById('activeDeckProgressLabel');
+            if (lblEl) lblEl.textContent = labelParts.join(' › ');
+            const cntEl = document.getElementById('activeDeckProgressCount');
+            if (cntEl) cntEl.textContent = studiedActive + ' / ' + totalActive;
+            const pctEl = document.getElementById('activeDeckProgressPct');
+            if (pctEl) pctEl.textContent = pctActive + '%';
+            const barEl = document.getElementById('activeDeckProgressBar');
+            if (barEl) barEl.style.width = pctActive + '%';
+
+            // 2. Overall visible cards progress
+            const visibleAll = cardDeck.filter(c => !initCardSRS(c.id).hidden);
+            const studiedAll = visibleAll.filter(c => (initCardSRS(c.id).reps || 0) > 0).length;
+            const pctAll = visibleAll.length > 0 ? Math.round((studiedAll / visibleAll.length) * 100) : 0;
+
+            const ovCnt = document.getElementById('overallProgressCount');
+            if (ovCnt) ovCnt.textContent = studiedAll + ' / ' + visibleAll.length;
+            const ovPct = document.getElementById('overallProgressPct');
+            if (ovPct) ovPct.textContent = pctAll + '%';
+            const ovBar = document.getElementById('overallProgressBar');
+            if (ovBar) ovBar.style.width = pctAll + '%';
+
+            // 3. Per-topic progress grid
+            const grid = document.getElementById('topicProgressGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            topicList.forEach(t => {
+                const tCards = visibleAll.filter(c => c.topic === t);
+                const tStudied = tCards.filter(c => (initCardSRS(c.id).reps || 0) > 0).length;
+                const tPct = tCards.length > 0 ? Math.round((tStudied / tCards.length) * 100) : 0;
+                const isSelected = activeTopic === t;
+                const isComplete = tCards.length > 0 && tStudied === tCards.length;
+
+                const cardBtn = document.createElement('button');
+                cardBtn.type = 'button';
+                cardBtn.onclick = () => selectTopicFromProgress(t);
+                cardBtn.className = 'text-left p-3 rounded-xl border transition-all ' + (isSelected
+                    ? 'bg-emerald-950/40 border-emerald-500/70 ring-1 ring-emerald-500/40'
+                    : 'bg-slate-950/70 border-slate-800 hover:border-slate-600 hover:bg-slate-900/90');
+
+                const barGradient = isComplete
+                    ? 'bg-gradient-to-r from-amber-400 to-emerald-400'
+                    : 'bg-gradient-to-r from-emerald-500 to-cyan-400';
+
+                cardBtn.innerHTML =
+                    '<div class="flex items-center justify-between gap-2 mb-1.5">' +
+                        '<span class="text-xs font-semibold ' + (isSelected ? 'text-emerald-300' : 'text-slate-200') + ' truncate">' + escapeHtml(t) + '</span>' +
+                        '<span class="text-[11px] font-mono shrink-0 ' + (isComplete ? 'text-amber-300 font-bold' : 'text-slate-400') + '">' +
+                            tStudied + '/' + tCards.length + ' · <strong class="' + (isComplete ? 'text-amber-300' : 'text-cyan-400') + '">' + tPct + '%</strong>' +
+                        '</span>' +
+                    '</div>' +
+                    '<div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800/80">' +
+                        '<div class="h-full ' + barGradient + ' rounded-full transition-all duration-300" style="width: ' + tPct + '%;"></div>' +
+                    '</div>';
+                grid.appendChild(cardBtn);
+            });
+        }
+
+        function selectTopicFromProgress(topicName) {
+            activeTopic = topicName;
+            activeSubtopic = 'all';
+            document.getElementById('studyTopicSelect').value = topicName;
+            populateSubtopicDropdown('studySubtopicSelect', topicName, 'all');
+            updateCounts();
+            applyFilters();
+            saveSessionState();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function toggleTopicProgressPanel() {
+            const grid = document.getElementById('topicProgressGrid');
+            const btn = document.getElementById('toggleTopicProgressBtn');
+            if (!grid || !btn) return;
+            const willHide = !grid.classList.contains('hidden');
+            grid.classList.toggle('hidden', willHide);
+            btn.innerHTML = willHide
+                ? '<i class="fa-solid fa-chevron-down mr-1"></i> Show Topics'
+                : '<i class="fa-solid fa-chevron-up mr-1"></i> Hide Topics';
         }
 
         // SRS ALGORITHM (SM-2 ADAPTATION) + HIGHLIGHT / HIDE FLAGS
@@ -913,15 +1144,34 @@
                 configFilename: DEFAULT_CONFIG_FILENAME,
                 autoSave: true,
                 lastUpdated: new Date().toISOString(),
+                sessionState: {
+                    activeTopic: 'all',
+                    activeSubtopic: 'all',
+                    activeCefr: 'all',
+                    activeFilter: 'all',
+                    activeStatusFilter: 'visible',
+                    currentCardId: null,
+                    currentIndex: 0
+                },
                 cardsState: {}
             };
             cardDeck.forEach(c => initCardSRS(c.id));
+            activeTopic = 'all';
+            activeSubtopic = 'all';
+            activeCefr = 'all';
+            activeFilter = 'all';
+            activeStatusFilter = 'visible';
+            document.getElementById('studyTopicSelect').value = 'all';
+            document.getElementById('studyCefrSelect').value = 'all';
+            populateSubtopicDropdown('studySubtopicSelect', 'all', 'all');
+            syncFilterButtons();
+            syncStatusButtons();
             saveSRSConfiguration();
             updateCounts();
             applyFilters();
             renderTable();
             generateAnkiTSVPreview();
-            showToast("SRS, highlight & hide states reset", "fa-rotate-right", "text-amber-400");
+            showToast("SRS, highlight, hide & session states reset", "fa-rotate-right", "text-amber-400");
         }
 
         function loadConfigFromTextarea() {
@@ -932,10 +1182,10 @@
                 srsConfig = parsed;
                 if (!srsConfig.configFilename) srsConfig.configFilename = DEFAULT_CONFIG_FILENAME;
                 if (!srsConfig.cardsState) srsConfig.cardsState = {};
+                if (!srsConfig.sessionState) srsConfig.sessionState = {};
                 cardDeck.forEach(c => initCardSRS(c.id));
                 saveSRSConfiguration();
-                updateCounts();
-                applyFilters();
+                restoreSessionState();
                 renderTable();
                 generateAnkiTSVPreview();
                 showToast("External configuration applied!", "fa-check", "text-emerald-400");
@@ -971,6 +1221,7 @@
                 document.getElementById('navStudyBtn').className = "px-4 py-1.5 rounded-lg font-medium transition-all bg-emerald-500 text-slate-950 font-bold shadow-md";
                 updateCounts();
                 renderCurrentCard();
+                updateProgressBars();
             } else if (viewName === 'browse') {
                 document.getElementById('browseView').classList.remove('hidden');
                 document.getElementById('navBrowseBtn').className = "px-4 py-1.5 rounded-lg font-medium transition-all bg-emerald-500 text-slate-950 font-bold shadow-md";
@@ -1018,34 +1269,18 @@
 
         function setFilter(cat) {
             activeFilter = cat;
-            document.querySelectorAll('.filter-btn').forEach(btn => {
-                if (btn.dataset.cat === cat) {
-                    btn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/50 bg-emerald-500/20 text-emerald-300";
-                } else {
-                    btn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700";
-                }
-            });
+            syncFilterButtons();
             updateCounts();
             applyFilters();
+            saveSessionState();
         }
 
         function setStatusFilter(statusMode) {
             activeStatusFilter = statusMode;
-            document.querySelectorAll('.status-btn').forEach(btn => {
-                if (btn.dataset.status === statusMode) {
-                    if (statusMode === 'highlighted') {
-                        btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-amber-400/60 bg-amber-500/20 text-amber-300";
-                    } else if (statusMode === 'hidden') {
-                        btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-rose-400/60 bg-rose-500/20 text-rose-300";
-                    } else {
-                        btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-emerald-500/50 bg-emerald-500/20 text-emerald-300";
-                    }
-                } else {
-                    btn.className = "status-btn px-3 py-1 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700";
-                }
-            });
+            syncStatusButtons();
             updateCounts();
             applyFilters();
+            saveSessionState();
         }
 
         function setBrowseCategory(cat) {
@@ -1085,15 +1320,12 @@
             if (activeFilter === 'all') currentFilteredDeck = [...scoped];
             else currentFilteredDeck = scoped.filter(c => c.category === activeFilter);
 
-            if (preserveIndex) {
-                if (currentIndex >= currentFilteredDeck.length) {
-                    currentIndex = Math.max(0, currentFilteredDeck.length - 1);
-                }
-            } else {
-                currentIndex = 0;
-            }
+            currentIndex = preserveIndex
+                ? (currentIndex >= currentFilteredDeck.length ? Math.max(0, currentFilteredDeck.length - 1) : currentIndex)
+                : 0;
             resetFlipState();
             renderCurrentCard();
+            updateProgressBars();
         }
 
         function applyCardStatusVisuals(state) {
@@ -1293,7 +1525,9 @@
             updateCounts();
 
             if (fromStudy && !matchesStatus(card, activeStatusFilter)) applyFilters(true);
-            else if (fromStudy) renderCurrentCard();
+            else if (fromStudy) { renderCurrentCard(); updateProgressBars(); }
+            else updateProgressBars();
+            saveSessionState();
             if (!document.getElementById('browseView').classList.contains('hidden')) renderTable();
             if (!document.getElementById('exportView').classList.contains('hidden')) generateAnkiTSVPreview();
 
@@ -1348,6 +1582,7 @@
             if (currentIndex < currentFilteredDeck.length - 1) {
                 currentIndex++;
                 resetFlipState();
+                saveSessionState();
                 setTimeout(renderCurrentCard, 150);
             } else {
                 triggerCompletionModal();
@@ -1359,6 +1594,7 @@
             if (currentIndex > 0) currentIndex--;
             else currentIndex = currentFilteredDeck.length - 1;
             resetFlipState();
+            saveSessionState();
             setTimeout(renderCurrentCard, 150);
         }
 
@@ -1379,7 +1615,9 @@
             document.getElementById('completionModal').classList.add('hidden');
             currentIndex = 0;
             resetFlipState();
+            saveSessionState();
             renderCurrentCard();
+            updateProgressBars();
         }
 
         function shuffleCards() {
@@ -1392,6 +1630,7 @@
             }
             currentIndex = 0;
             resetFlipState();
+            saveSessionState();
             renderCurrentCard();
             showToast("Deck shuffled!", "fa-shuffle", "text-cyan-400");
         }
@@ -1420,6 +1659,7 @@
             }
 
             saveSRSConfiguration();
+            updateProgressBars();
             const msgs = { 'again': 'Interval reset to 1d', 'hard': 'Scale x1.2', 'good': 'Scale x Ease', 'easy': 'Scale x Ease + Bonus' };
             const icons = { 'again': 'fa-rotate-left text-rose-400', 'hard': 'fa-gauge-simple text-amber-400', 'good': 'fa-check text-emerald-400', 'easy': 'fa-wand-magic-sparkles text-cyan-400' };
             showToast("Graded " + grade.toUpperCase() + " (" + msgs[grade] + ")", icons[grade]);
