@@ -525,6 +525,10 @@
                 </div>
 
                 <div class="flex flex-col sm:flex-row gap-3">
+                    <input type="file" id="configFileInput" accept=".json,application/json" class="hidden" onchange="handleConfigFileUpload(event)">
+                    <button onclick="document.getElementById('configFileInput').click()" class="flex-1 py-3 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition">
+                        <i class="fa-solid fa-upload mr-1"></i> Upload Config JSON File
+                    </button>
                     <button onclick="loadConfigFromTextarea()" class="flex-1 py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
                         <i class="fa-solid fa-file-import mr-1"></i> Apply Manual JSON Text
                     </button>
@@ -1192,6 +1196,39 @@
             } catch (e) {
                 showToast("Invalid JSON string in config area", "fa-triangle-exclamation", "text-rose-400");
             }
+        }
+
+        function handleConfigFileUpload(event) {
+            const file = event && event.target && event.target.files ? event.target.files[0] : null;
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const parsed = JSON.parse(String(e.target.result || ''));
+                    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                        throw new Error('Invalid JSON object');
+                    }
+                    srsConfig = parsed;
+                    if (!srsConfig.configFilename) srsConfig.configFilename = DEFAULT_CONFIG_FILENAME;
+                    if (!srsConfig.cardsState || typeof srsConfig.cardsState !== 'object') srsConfig.cardsState = {};
+                    if (!srsConfig.sessionState || typeof srsConfig.sessionState !== 'object') srsConfig.sessionState = {};
+                    cardDeck.forEach(c => initCardSRS(c.id));
+                    saveSRSConfiguration();
+                    restoreSessionState();
+                    renderTable();
+                    generateAnkiTSVPreview();
+                    showToast("Loaded config: " + file.name, "fa-circle-check", "text-emerald-400");
+                } catch (err) {
+                    showToast("Invalid JSON file: " + file.name, "fa-triangle-exclamation", "text-rose-400");
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.onerror = function () {
+                showToast("Could not read file: " + file.name, "fa-triangle-exclamation", "text-rose-400");
+                event.target.value = '';
+            };
+            reader.readAsText(file, 'UTF-8');
         }
 
         function exportConfigFile() {
